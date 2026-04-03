@@ -1,0 +1,68 @@
+# ============================================================
+# gateway application.yml —— 网关路由配置
+# ============================================================
+
+server:
+  port: 80
+
+spring:
+  application:
+    name: gateway
+
+  profiles:
+    active: dev
+
+  cloud:
+    # ---------- Gateway 路由规则 ----------
+    gateway:
+      # 开启从 Nacos 自动注册路由（根据服务名自动生成路由，可选）
+      discovery:
+        locator:
+          enabled: false           # 建议关闭自动路由，手动配置更可控
+          lower-case-service-id: true
+
+      routes:
+        # 用户服务路由
+        - id: user-service
+          uri: lb://userservice    # lb:// 前缀 = 从 Nacos 获取实例列表并负载均衡
+          predicates:
+            - Path=/user/**        # 匹配所有 /user/ 开头的请求
+          filters:
+            - AddRequestHeader=X-Source, gateway   # 添加请求头，标识来源是网关
+            # - StripPrefix=1      # 去掉路径前缀（如 /api/user → /user）
+            # - name: RequestRateLimiter  # 网关级限流（需要 Redis）
+
+      # 全局 CORS 跨域配置（前后端分离时需要）
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOriginPatterns: "*"
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - DELETE
+              - OPTIONS
+            allowedHeaders: "*"
+            allowCredentials: true
+            maxAge: 3600
+
+    # ---------- Sentinel 网关限流 ----------
+    sentinel:
+      transport:
+        dashboard: localhost:8080
+        port: 8721                 # 网关用 8721，与业务服务的端口区分
+      eager: true
+
+# ---------- Actuator ----------
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway   # 网关只暴露必要端点
+  endpoint:
+    health:
+      show-details: always
+    # 网关路由查看端点（开发调试用）
+    gateway:
+      enabled: true

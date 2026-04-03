@@ -1,0 +1,23 @@
+# ============================================================
+# gateway bootstrap.yml
+# 网关也需要从 Nacos 配置中心读取路由规则，
+# 所以同样需要 bootstrap.yml 优先加载 Nacos 地址
+# ============================================================
+
+spring:
+  cloud:
+    nacos:
+      discovery:
+        server-addr: localhost:8848
+        username: nacos
+        password: nacos
+        # namespace: your-dev-namespace-id
+
+      config:
+        server-addr: localhost:8848
+        username: nacos
+        password: nacos
+        file-extension: yml
+        refresh-enabled: true
+        # namespace: your-dev-namespace-id
+        # 在 Nacos 创建 Data ID = gateway-dev.yml，可以动态修改路由规则无需重启网关

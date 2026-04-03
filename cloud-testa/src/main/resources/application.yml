@@ -1,0 +1,110 @@
+# ============================================================
+# application.yml —— 服务主配置文件
+# 此处配置可以被 Nacos 配置中心覆盖（Nacos 优先级更高）
+# ============================================================
+
+server:
+  port: ${SERVER_PORT:1315}    # 支持环境变量覆盖，方便 Docker 多实例部署
+
+spring:
+  application:
+    name: userservice            # 服务名，同时是 Nacos 注册名、Feign 调用名、Nacos 配置 DataID 前缀
+
+  profiles:
+    active: dev                  # 激活 dev 环境，影响 Nacos 配置 DataID（userservice-dev.yml）
+
+  # ---------- 数据源（Druid 连接池） ----------
+  datasource:
+    type: com.alibaba.druid.pool.DruidDataSource
+    druid:
+      driver-class-name: com.mysql.cj.jdbc.Driver
+      # Docker 部署时将 localhost 改为 mysql 容器名（如 mysql）
+      url: jdbc:mysql://localhost:3306/maven_demo?useSSL=false&serverTimezone=Asia/Shanghai&characterEncoding=utf8&allowPublicKeyRetrieval=true
+      username: root
+      password: root
+      # 连接池基本配置
+      initial-size: 5             # 初始连接数
+      min-idle: 5                 # 最小空闲连接数
+      max-active: 20              # 最大活跃连接数
+      max-wait: 60000             # 获取连接最大等待时间（毫秒）
+      # 连接有效性检测（防止连接被数据库断开后还继续使用导致报错）
+      test-while-idle: true
+      validation-query: SELECT 1
+      time-between-eviction-runs-millis: 60000
+
+  # ---------- Sentinel 熔断限流配置 ----------
+  cloud:
+    sentinel:
+      transport:
+        dashboard: localhost:8080  # Sentinel Dashboard 控制台地址
+        port: 8719                 # Sentinel 客户端与控制台通信端口（每个服务占一个不同端口）
+      eager: true                  # 服务启动时立即向 Dashboard 注册（不等第一次请求触发）
+
+      # 【Sentinel 规则持久化到 Nacos】
+      # 在 Sentinel Dashboard 配置的流控/熔断规则会推送到 Nacos，
+      # 服务重启后从 Nacos 拉取规则，解决规则重启丢失的问题
+      datasource:
+        # 流控规则（QPS 限流、线程数限流）
+        flow-rules:
+          nacos:
+            server-addr: localhost:8848
+            username: nacos
+            password: nacos
+            # namespace: your-dev-namespace-id  # 与 bootstrap.yml 中命名空间保持一致
+            data-id: ${spring.application.name}-flow-rules  # → userservice-flow-rules
+            group-id: SENTINEL_GROUP
+            data-type: json
+            rule-type: flow
+        # 熔断降级规则（慢调用比例、异常比例、异常数）
+        degrade-rules:
+          nacos:
+            server-addr: localhost:8848
+            username: nacos
+            password: nacos
+            data-id: ${spring.application.name}-degrade-rules  # → userservice-degrade-rules
+            group-id: SENTINEL_GROUP
+            data-type: json
+            rule-type: degrade
+
+# ---------- MyBatis-Plus 配置 ----------
+mybatis-plus:
+  configuration:
+    # SQL 日志输出（开发环境开启，生产环境改为 slf4j 或注释掉）
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+    # 开启驼峰命名转换（数据库 user_name → Java userName）
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      # 主键策略：数据库自增（对应 @TableId(type = IdType.AUTO)）
+      id-type: auto
+
+# ---------- OpenFeign 配置 ----------
+feign:
+  sentinel:
+    enabled: true                # 开启 Feign 对 Sentinel 的支持（必须！否则 fallback 不生效）
+  client:
+    config:
+      default:
+        connect-timeout: 3000    # 连接超时（毫秒）
+        read-timeout: 5000       # 读取超时（毫秒）
+  httpclient:
+    enabled: true
+    max-connections: 200
+    max-connections-per-route: 50
+
+# ---------- Actuator 监控端点 ----------
+management:
+  endpoints:
+    web:
+      exposure:
+        include: '*'             # 暴露所有端点（生产环境建议只暴露 health、info、metrics）
+  endpoint:
+    health:
+      show-details: always       # 展示详细健康信息（数据库连接状态、磁盘空间等）
+
+# ---------- 动态配置示例（可在 Nacos 中覆盖） ----------
+# 在 Nacos 创建 Data ID = userservice-dev.yml，写入以下内容可动态刷新：
+# app:
+#   desc: "来自 Nacos 的动态配置"
+app:
+  desc: 默认本地配置值              # 通过 @Value("${app.desc}") + @RefreshScope 读取，Nacos 修改后无需重启

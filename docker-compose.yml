@@ -1,0 +1,172 @@
+# ============================================================
+# docker-compose.yml —— 一键启动完整微服务环境（JDK 8 版）
+#
+# 启动命令：docker-compose up -d
+# 停止命令：docker-compose down
+# 查看日志：docker-compose logs -f userservice-a
+#
+# 启动顺序（由 depends_on + healthcheck 控制）：
+#   MySQL → Nacos → userservice-a/b → gateway
+# ============================================================
+
+version: '3.8'
+
+services:
+
+  # ==================== 基础设施层 ====================
+
+  # MySQL 数据库
+  mysql:
+    image: mysql:8.0
+    container_name: mysql
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: maven_demo     # 自动创建数据库
+      MYSQL_CHARSET: utf8mb4
+      MYSQL_COLLATION: utf8mb4_unicode_ci
+    volumes:
+      - mysql-data:/var/lib/mysql
+      # 将 SQL 初始化脚本挂载进去，容器首次启动时自动执行
+      - ./sql/init.sql:/docker-entrypoint-initdb.d/init.sql
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --lower_case_table_names=1
+    restart: unless-stopped
+    networks:
+      - springcloud-net
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-proot"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # Nacos 注册中心 + 配置中心（单机模式）
+  nacos:
+    image: nacos/nacos-server:v2.3.2
+    container_name: nacos
+    ports:
+      - "8848:8848"   # HTTP 端口（控制台 + 服务注册）
+      - "9848:9848"   # gRPC 端口（客户端与服务端通信，Nacos 2.x 必须开放）
+    environment:
+      - MODE=standalone         # 单机模式（生产建议集群模式）
+      - SPRING_DATASOURCE_PLATFORM=mysql   # 使用 MySQL 持久化（生产推荐）
+      # 使用内嵌 Derby 数据库（简单演示）则注释上面一行
+    volumes:
+      - nacos-data:/home/nacos/data
+    depends_on:
+      mysql:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - springcloud-net
+    healthcheck:
+      # Nacos 2.x 的健康检查接口
+      test: ["CMD", "curl", "-f", "http://localhost:8848/nacos/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 40s
+
+  # Sentinel Dashboard（熔断限流控制台）
+  sentinel:
+    image: bladex/sentinel-dashboard:1.8.6
+    container_name: sentinel
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+    networks:
+      - springcloud-net
+
+  # ==================== 业务服务层 ====================
+
+  # 用户服务实例 A
+  userservice-a:
+    build:
+      context: ./cloud-testa
+      dockerfile: Dockerfile
+    container_name: userservice-a
+    ports:
+      - "1315:1315"
+    environment:
+      # 覆盖 application.yml 中的配置（Docker 环境下数据库用容器名替换 localhost）
+      - SERVER_PORT=1315
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/maven_demo?useSSL=false&serverTimezone=Asia/Shanghai&characterEncoding=utf8
+      - SPRING_DATASOURCE_USERNAME=root
+      - SPRING_DATASOURCE_PASSWORD=root
+      # Nacos 地址改为容器名
+      - SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR=nacos:8848
+      - SPRING_CLOUD_NACOS_CONFIG_SERVER_ADDR=nacos:8848
+      # Sentinel Dashboard 地址
+      - SPRING_CLOUD_SENTINEL_TRANSPORT_DASHBOARD=sentinel:8080
+    depends_on:
+      nacos:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - springcloud-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:1315/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # 用户服务实例 B（与 A 完全相同的镜像，端口不同，演示负载均衡）
+  userservice-b:
+    build:
+      context: ./cloud-testb
+      dockerfile: Dockerfile
+    container_name: userservice-b
+    ports:
+      - "1316:1316"
+    environment:
+      - SERVER_PORT=1316
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/maven_demo?useSSL=false&serverTimezone=Asia/Shanghai&characterEncoding=utf8
+      - SPRING_DATASOURCE_USERNAME=root
+      - SPRING_DATASOURCE_PASSWORD=root
+      - SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR=nacos:8848
+      - SPRING_CLOUD_NACOS_CONFIG_SERVER_ADDR=nacos:8848
+      - SPRING_CLOUD_SENTINEL_TRANSPORT_DASHBOARD=sentinel:8080
+      - SPRING_CLOUD_SENTINEL_TRANSPORT_PORT=8720   # 与 A 实例端口区分
+    depends_on:
+      nacos:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - springcloud-net
+
+  # API 网关
+  gateway:
+    build:
+      context: ./gateway
+      dockerfile: Dockerfile
+    container_name: gateway
+    ports:
+      - "80:80"
+    environment:
+      - SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR=nacos:8848
+      - SPRING_CLOUD_NACOS_CONFIG_SERVER_ADDR=nacos:8848
+    depends_on:
+      nacos:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - springcloud-net
+
+# ==================== 网络 ====================
+networks:
+  springcloud-net:
+    driver: bridge
+
+# ==================== 数据卷 ====================
+volumes:
+  mysql-data:      # MySQL 数据持久化
+  nacos-data:      # Nacos 数据持久化

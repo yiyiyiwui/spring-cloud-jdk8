@@ -1,0 +1,33 @@
+# ============================================================
+# bootstrap.yml —— 优先于 application.yml 加载
+# 职责：配置 Nacos 地址（服务发现 + 配置中心）
+# ============================================================
+
+spring:
+  cloud:
+    nacos:
+      # ---------- 服务注册发现 ----------
+      discovery:
+        server-addr: localhost:8848        # Nacos 服务端地址
+        username: nacos
+        password: nacos
+        # 【命名空间隔离】在 Nacos 控制台创建 dev 命名空间后，将其 namespace-id 填入此处
+        # 不同环境（dev/test/prod）使用不同 namespace-id，实现服务注册的环境隔离
+        # namespace: your-dev-namespace-id   # 取消注释并填入真实 ID
+        # 集群名（可选，做多机房隔离时用）
+        # cluster-name: SH
+
+      # ---------- 配置中心 ----------
+      config:
+        server-addr: localhost:8848        # Nacos 配置中心地址（通常和 discovery 相同）
+        username: nacos
+        password: nacos
+        file-extension: yml               # 配置文件格式
+        refresh-enabled: true             # 开启动态刷新（配合 @RefreshScope 使用）
+        # 【命名空间隔离】与 discovery.namespace 对应，确保读取同一环境的配置
+        # namespace: your-dev-namespace-id
+
+        # 【配置 Data ID 规则】
+        # 默认读取：${spring.application.name}.yml  → userservice.yml
+        # 带环境读取：${spring.application.name}-${spring.profiles.active}.yml → userservice-dev.yml
+        # 推荐在 Nacos 控制台创建 Data ID = userservice-dev.yml，Group = DEFAULT_GROUP

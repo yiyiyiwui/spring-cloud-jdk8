@@ -1,0 +1,18 @@
+# cloud-testb bootstrap.yml —— 与 cloud-testa 完全相同
+# 服务名相同（userservice），Nacos 会将两个实例注册为同一服务的不同节点
+
+spring:
+  cloud:
+    nacos:
+      discovery:
+        server-addr: localhost:8848
+        username: nacos
+        password: nacos
+        # namespace: your-dev-namespace-id
+      config:
+        server-addr: localhost:8848
+        username: nacos
+        password: nacos
+        file-extension: yml
+        refresh-enabled: true
+        # namespace: your-dev-namespace-id
